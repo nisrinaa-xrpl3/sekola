@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-Presensi | Backup System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.min.js"></script>
+    
+    <style>
+        :root {
+            --primary: #4361ee;
+            --success: #06d6a0;
+            --danger: #ef4444;
+            --glass: rgba(255, 255, 255, 0.9);
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: linear-gradient(135deg, #4361ee 0%, #4cc9f0 100%);
+            margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: center;
+        }
+
+        .container { width: 100%; max-width: 420px; padding: 20px; }
+        .card {
+            background: var(--glass); backdrop-filter: blur(15px); border-radius: 30px;
+            padding: 30px 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.15);
+            border: 1px solid rgba(255,255,255,0.4); text-align: center;
+        }
+
+        .page { display: none; }
+        .active { display: block; animation: slideUp 0.5s ease; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+        input {
+            width: 100%; padding: 12px; margin-bottom: 15px;
+            border: 1.5px solid #e2e8f0; border-radius: 12px; box-sizing: border-box;
+        }
+
+        button {
+            width: 100%; padding: 12px; border: none; border-radius: 12px;
+            font-weight: 600; cursor: pointer; transition: 0.3s; margin-top: 5px;
+        }
+
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-success { background: var(--success); color: white; }
+        .btn-backup { background: #1e293b; color: white; font-size: 11px; margin-top: 15px; }
+
+        .barcode-area { background: white; padding: 15px; border-radius: 18px; margin: 15px 0; border: 1px solid #f1f5f9; display: flex; flex-direction: column; align-items: center; }
+        
+        /* Table Styling */
+        .rekap-box { margin-top: 20px; text-align: left; }
+        .scroll-area { max-height: 150px; overflow-y: auto; border-radius: 12px; background: white; border: 1px solid #edf2f7; }
+        table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        th { background: #f8fafc; padding: 10px; text-align: center; color: #64748b; }
+        td { padding: 10px 8px; border-bottom: 1px solid #f1f5f9; text-align: center; }
+
+        .status-lokasi { font-size: 10px; color: #64748b; font-weight: 600; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="pageLogin" class="page active">
+        <div class="card">
+            <h2>E-Presensi Guru</h2>
+            <p style="font-size: 12px; color: #64748b;">Silakan Login</p>
+            <input type="text" id="logNama" placeholder="Nama Lengkap">
+            <input type="password" id="logPass" placeholder="Password">
+            <button class="btn-primary" onclick="login()">Masuk</button>
+        </div>
+    </div>
+
+    <div id="pageDash" class="page">
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h4 id="uNama" style="margin: 0; font-size: 14px;">Nama Guru</h4>
+                <button onclick="logout()" style="width: auto; background: #fee2e2; color: #ef4444; padding: 5px 10px; font-size: 10px;">Keluar</button>
+            </div>
+
+            <div class="barcode-area">
+                <svg id="barcodeCanvas"></svg>
+                <button id="btnAbsen" class="btn-success" onclick="prosesAbsen()">Konfirmasi Hadir</button>
+                <div id="lokasiStatus" class="status-lokasi">📍 Cek Lokasi...</div>
+            </div>
+
+            <div class="rekap-box">
+                <h4 style="font-size: 12px; margin-bottom: 8px;">📋 Rekap Kehadiran (Hari Ini)</h4>
+                <div class="scroll-area">
+                    <table>
+                        <thead><tr><th>Nama</th><th>Jam</th></tr></thead>
+                        <tbody id="rekapSemua"></tbody>
+                    </table>
+                </div>
+                <button class="btn-backup" onclick="downloadBackup()">📥 Unduh Backup CSV</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const LAT_SEKOLAH = -6.959195870213652; 
+    const LON_SEKOLAH = 110.4195280015392; 
+    const RADIUS_MAKSIMAL = 100; 
+
+    const users = [
+        { nama: "Ari Maslinah", pass: "ari123" },
+        { nama: "DODI SETIAWAN", pass: "dodi456" },
+        { nama: "Jumiati", pass: "jum789" },
+        { nama: "Marfuah", pass: "mar101" },
+        { nama: "Mochamat Anwar", pass: "anwar202" },
+        { nama: "Mohammad Sakroni", pass: "sakroni303" },
+        { nama: "MUHAMMAD DZULFIQAR JODDY AM", pass: "joddy404" },
+        { nama: "Muna Maziatul Badiah", pass: "muna505" },
+        { nama: "RENDRA HABIBULLAH", pass: "rendra606" },
+        { nama: "SITI NUR ROHMAH", pass: "siti707" },
+        { nama: "Sri Haryuni", pass: "yuni808" },
+        { nama: "Sri Wahyuni", pass: "wahyu909" },
+        { nama: "Sugiyarti", pass: "sugi000" },
+        { nama: "Swanindiya Laras Kinanthi", pass: "swan111" },
+        { nama: "Tyatur Setiyo Suwartini", pass: "1234" },
+        { nama: "JOKO TATAGNO", pass: "joko222" },
+        { nama: "SYAHRUR RHOMADHON AL MAHQRIBI", pass: "syah333" }
+    ];
+
+    let currentUser = null;
+
+    function login() {
+        const n = document.getElementById('logNama').value.trim().toLowerCase();
+        const p = document.getElementById('logPass').value.trim();
+        const found = users.find(u => u.nama.toLowerCase() === n && u.pass === p);
+        if (found) {
+            currentUser = found;
+            document.getElementById('pageLogin').classList.remove('active');
+            document.getElementById('pageDash').classList.add('active');
+            renderDash();
+        } else { alert("Nama/Password Salah!"); }
+    }
+
+    function renderDash() {
+        document.getElementById('uNama').innerText = currentUser.nama;
+        JsBarcode("#barcodeCanvas", currentUser.nama, { height: 30, width: 1.2, fontSize: 10 });
+        updateTabelRekap();
+    }
+
+    function calculateDistance(lat1, lon1, lat2, lon2) {
+        const R = 6371e3;
+        const φ1 = lat1 * Math.PI/180;
+        const φ2 = lat2 * Math.PI/180;
+        const Δφ = (lat2-lat1) * Math.PI/180;
+        const Δλ = (lon2-lon1) * Math.PI/180;
+        const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ/2) * Math.sin(Δλ/2);
+        return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+    }
+
+    function prosesAbsen() {
+        const st = document.getElementById('lokasiStatus');
+        const btn = document.getElementById('btnAbsen');
+        st.innerText = "⏳ Mengecek Lokasi...";
+        btn.disabled = true;
+
+        navigator.geolocation.getCurrentPosition((pos) => {
+            const dist = calculateDistance(pos.coords.latitude, pos.coords.longitude, LAT_SEKOLAH, LON_SEKOLAH);
+            if (dist <= RADIUS_MAKSIMAL) {
+                simpanDataLokal();
+                st.innerText = "✅ Absen Berhasil!";
+                st.style.color = "var(--success)";
+            } else {
+                alert(`Terlalu jauh! Jarak Anda ${Math.round(dist)} meter dari sekolah.`);
+                st.innerText = "❌ Gagal: Di luar radius";
+                st.style.color = "var(--danger)";
+                btn.disabled = false;
+            }
+        }, () => { alert("GPS harus aktif!"); btn.disabled = false; }, {enableHighAccuracy: true});
+    }
+
+    function simpanDataLokal() {
+        const d = new Date();
+        const jam = d.toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'});
+        const tgl = d.toLocaleDateString('id-ID');
+
+        let data = JSON.parse(localStorage.getItem('absensi_backup_v1')) || [];
+        
+        // Cek jika sudah absen hari ini
+        if (data.find(x => x.nama === currentUser.nama && x.tanggal === tgl)) {
+            return alert("Anda sudah absen hari ini!");
+        }
+
+        data.push({ nama: currentUser.nama, jam, tanggal: tgl });
+        localStorage.setItem('absensi_backup_v1', JSON.stringify(data));
+        updateTabelRekap();
+        alert("Berhasil! Data tersimpan di memori HP ini.");
+    }
+
+    function updateTabelRekap() {
+        const data = JSON.parse(localStorage.getItem('absensi_backup_v1')) || [];
+        const tglHariIni = new Date().toLocaleDateString('id-ID');
+        const rekap = data.filter(x => x.tanggal === tglHariIni);
+
+        document.getElementById('rekapSemua').innerHTML = rekap.map(i => `
+            <tr><td>${i.nama}</td><td>${i.jam}</td></tr>
+        `).join('');
+    }
+
+    function downloadBackup() {
+        const data = JSON.parse(localStorage.getItem('absensi_backup_v1')) || [];
+        if (data.length === 0) return alert("Belum ada data untuk diunduh.");
+
+        let csvContent = "data:text/csv;charset=utf-8,Nama,Tanggal,Jam\n";
+        data.forEach(row => {
+            csvContent += `${row.nama},${row.tanggal},${row.jam}\n`;
+        });
+
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "rekap_absen_guru.csv");
+        document.body.appendChild(link);
+        link.click();
+    }
+
+    function logout() { location.reload(); }
+</script>
+</body>
+</html>
